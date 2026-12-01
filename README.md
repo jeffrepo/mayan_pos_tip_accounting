@@ -1,0 +1,1 @@
+# mayan_pos_tip_accounting
