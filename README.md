@@ -1,6 +1,6 @@
 # Mayan | Contabilidad de Propinas POS
 
-Módulo `mayan_pos_tip_accounting` para **Odoo 18**, versión `18.0.1.0.0`.
+Módulo `mayan_pos_tip_accounting` para **Odoo 18**, versión `18.0.1.0.1`.
 Depende de `point_of_sale` y del módulo existente `pos_utilidades`.
 
 Registra el gasto y el pasivo de las propinas **en el mismo asiento de la
@@ -12,8 +12,8 @@ No crea productos, cuentas contables, impuestos ni porcentajes de propina.
 
 1. Instalar el módulo junto a `pos_utilidades`.
 2. En **Punto de venta > Configuración > Ajustes**, seleccionar el POS.
-3. En **Pagos**, junto a **Valor máximo de propina (%)** de `pos_utilidades`,
-   seleccionar **Cuenta de propinas por pagar**.
+3. En **Pago > Propinas**, debajo de **Producto Propina**, seleccionar
+   **Cuenta de propinas por pagar**.
 4. Seleccionar una cuenta activa de tipo **Pasivos corrientes**, de la compañía
    del POS. La cuenta no debe ser de tipo **Por pagar**: Odoo reserva ese tipo
    para proveedores y no lo admite en una factura de venta.
@@ -26,6 +26,11 @@ La cuenta por pagar se guarda por POS en `pos.config.tip_payable_account_id`.
 Restaurante, Rancho y Piscina pueden seleccionar la misma cuenta. Se configura
 con la sesión cerrada. Dejarla vacía desactiva el registro adicional para las
 nuevas facturas de ese POS; las devoluciones conservan las cuentas originales.
+
+Desde la versión `18.0.1.0.1`, el campo hereda directamente de la vista estándar
+del POS. Se muestra con **Propinas** habilitado, incluso si la vista de ajustes
+de `pos_utilidades` está desactivada. Después de desplegar esta versión, actualizar
+`mayan_pos_tip_accounting` en la base de datos y recargar los ajustes del POS.
 
 El porcentaje existente `porcentaje_maximo_propina`, su campo en ajustes
 `pos_porcentaje_maximo_propina` y el cálculo al solicitar **Cuenta** o pasar a

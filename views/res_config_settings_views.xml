@@ -3,15 +3,17 @@
     <record id="res_config_settings_view_form_tip_accounting" model="ir.ui.view">
         <field name="name">res.config.settings.form.mayan.tip.accounting</field>
         <field name="model">res.config.settings</field>
-        <field name="inherit_id" ref="pos_utilidades.pos_config_view_form_inherit_pos_auto_invoice"/>
+        <field name="inherit_id" ref="point_of_sale.res_config_settings_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//setting[field[@name='pos_porcentaje_maximo_propina']]" position="after">
-                <setting string="Cuenta de propinas por pagar"
-                         help="Registra el gasto y el pasivo de la propina al contabilizar las facturas de este POS. Utiliza el producto de propina existente.">
+            <xpath expr="//div[@id='tip_product']" position="after">
+                <div class="row mt16" id="mayan_tip_payable_account">
+                    <label for="pos_tip_payable_account_id"
+                           string="Cuenta de propinas por pagar"
+                           class="col-lg-3 o_light_label"/>
                     <field name="pos_tip_payable_account_id"
                            readonly="pos_has_active_session"
                            options="{'no_create': True, 'no_open': True}"/>
-                </setting>
+                </div>
             </xpath>
         </field>
     </record>
