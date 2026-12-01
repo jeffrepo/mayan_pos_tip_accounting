@@ -1,7 +1,7 @@
 {
     "name": "Mayan | Contabilidad de Propinas POS",
-    "summary": "Contabiliza las propinas facturadas desde el POS sin duplicar el pasivo",
-    "version": "18.0.1.0.2",
+    "summary": "Registra el gasto y el pasivo de las propinas facturadas desde el POS",
+    "version": "18.0.1.0.3",
     "author": "Silva technologies",
     "license": "LGPL-3",
     "category": "Accounting/Accounting",

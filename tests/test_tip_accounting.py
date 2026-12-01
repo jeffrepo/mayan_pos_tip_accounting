@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
@@ -105,6 +107,12 @@ class TestTipAccounting(TestPointOfSaleCommon):
                 self.assertAlmostEqual(invoice.amount_tax, 1.07, places=2)
                 self.assertAlmostEqual(invoice.amount_residual, 10.0, places=2)
                 self.assertEqual(invoice.invoice_line_ids.product_id, self.tip)
+                self.assertEqual(invoice.invoice_line_ids.account_id, self.income)
+                self.assertAlmostEqual(invoice.invoice_line_ids.amount_currency, -8.93, places=2)
+                self.assertEqual(
+                    invoice.line_ids.filtered(lambda line: line.account_id == self.payable),
+                    self._tip_items(invoice).filtered(lambda line: line.mayan_tip_line_role == "payable"),
+                )
                 self.assertEqual(self.pos_config.tip_product_id, self.tip)
                 self.assertEqual(self.env["product.product"].search_count([]), product_count)
 
@@ -189,19 +197,23 @@ class TestTipAccounting(TestPointOfSaleCommon):
         with self.assertRaises(UserError), self.cr.savepoint():
             self.pos_config.tip_payable_account_id = other
 
-    def test_different_liability_as_income_blocks_posting(self):
-        other = self.payable.copy({"code": "TIPDIFFERENT"})
-        invoice = self._invoice(post=False)
-        invoice.invoice_line_ids.account_id = other
-        with self.assertRaises(UserError), self.cr.savepoint():
-            invoice.action_post()
+    def test_any_liability_as_income_blocks_new_invoice(self):
+        for account in (self.payable, self.payable.copy({"code": "TIPDIFFERENT"})):
+            with self.subTest(account=account.code):
+                invoice = self._invoice(post=False)
+                invoice.invoice_line_ids.account_id = account
+                with self.assertRaisesRegex(UserError, "Cuenta de ingresos del producto"), self.cr.savepoint():
+                    invoice.action_post()
 
-    def test_native_pos_tip_posts_to_payable_once_and_refunds_to_same_account(self):
+    def test_native_pos_tip_from_previous_version_refunds_to_same_account(self):
         self.tip.write({
             "property_account_income_id": self.payable.id,
             "property_account_expense_id": self.payable.id,
         })
-        invoice = self._invoice()
+        invoice = self._invoice(post=False)
+        # Reproduce an invoice already posted by 18.0.1.0.2.
+        with patch.object(type(invoice), "_mayan_prepare_tip_lines", return_value=[]):
+            invoice.action_post()
         self.assertEqual(invoice.invoice_line_ids.account_id, self.payable)
         self.assertEqual(invoice.line_ids.filtered(lambda line: line.account_id == self.payable),
                          invoice.invoice_line_ids)

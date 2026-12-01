@@ -115,7 +115,8 @@ MODELS = load_models()
 
 
 def account(identifier, kind):
-    return SimpleNamespace(id=identifier, account_type=kind, deprecated=False)
+    return SimpleNamespace(id=identifier, account_type=kind, deprecated=False,
+                           display_name=f"Cuenta {identifier}")
 
 
 def fixture(amount=-8.93, balance=None):
@@ -133,7 +134,7 @@ def fixture(amount=-8.93, balance=None):
         mayan_tip_line_role=False,
     )
     move = MODELS["account_move"].AccountMove(
-        id=600, state="draft", move_type="out_invoice",
+        id=600, state="draft", move_type="out_invoice", reversed_entry_id=False,
         mayan_tip_product_id=product, mayan_tip_expense_account_id=expense,
         mayan_tip_payable_account_id=payable, invoice_line_ids=Records([source]),
         currency_id=currency, company_currency_id=currency,
@@ -214,27 +215,29 @@ class TestStandaloneAccounting(unittest.TestCase):
         with self.assertRaises(UserError):
             move._mayan_prepare_tip_lines()
 
-    def test_direct_payable_tip_keeps_the_native_sale_and_refund(self):
-        for move_type, amount in (("out_invoice", -1.16), ("out_refund", 1.16)):
-            with self.subTest(move_type=move_type):
-                move, source, _, _ = fixture(amount=amount)
-                move.move_type = move_type
-                source.account_id = move.mayan_tip_payable_account_id
-                move.mayan_tip_expense_account_id = source.account_id
-                self.assertEqual(move._stock_account_prepare_anglo_saxon_out_lines_vals(), [])
-                self.assertEqual(source.balance, amount)
-                self.assertEqual(source.account_id, move.mayan_tip_payable_account_id)
+    def test_direct_payable_blocks_new_invoice_until_income_account_is_set(self):
+        move, tip, _, _ = fixture(amount=-1.16)
+        income = tip.account_id
+        tip.account_id = move.mayan_tip_payable_account_id
+        with self.assertRaisesRegex(UserError, "Cuenta de ingresos del producto"):
+            move._mayan_prepare_tip_lines()
 
-    def test_mixed_tip_invoice_adds_items_only_for_the_income_line(self):
-        move, direct, _, _ = fixture(amount=-1.16)
-        income = SimpleNamespace(**vars(direct))
-        income.id = 401
-        income.balance = income.amount_currency = -2.50
-        direct.account_id = move.mayan_tip_payable_account_id
-        move.invoice_line_ids.append(income)
-        items = move._mayan_prepare_tip_lines()
-        self.assertEqual([item["balance"] for item in items], [2.50, -2.50])
-        self.assertEqual({item["cogs_origin_id"] for item in items}, {income.id})
+        tip.account_id = income
+        expense, payable = move._mayan_prepare_tip_lines()
+        self.assertEqual((tip.balance, expense["balance"], payable["balance"]), (-1.16, 1.16, -1.16))
+        self.assertEqual((tip.account_id.id, expense["account_id"], payable["account_id"]), (500, 100, 200))
+
+    def test_refund_for_legacy_direct_tip_has_no_accrual_to_reverse(self):
+        original, tip, _, _ = fixture(amount=-1.16)
+        tip.account_id = original.mayan_tip_payable_account_id
+        refund, refunded_tip, _, _ = fixture(amount=1.16)
+        refund.move_type = "out_refund"
+        refund.reversed_entry_id = original
+        refund.mayan_tip_product_id = refunded_tip.product_id = tip.product_id
+        refund.mayan_tip_payable_account_id = refunded_tip.account_id = tip.account_id
+        refund.mayan_tip_expense_account_id = Empty()
+        self.assertEqual(refund._mayan_prepare_tip_lines(), [])
+        self.assertEqual(refunded_tip.balance, 1.16)
 
     def test_post_cleanup_only_removes_our_draft_items(self):
         for state, cancelling, expected in (
@@ -261,14 +264,12 @@ class TestStandaloneAccounting(unittest.TestCase):
         self.assertEqual(order._prepare_invoice_vals(), {"move_type": "out_invoice"})
 
     def test_missing_expense_is_an_actionable_error(self):
-        move, source, config, order = fixture()
+        move, _, config, order = fixture()
         config.tip_product_id.product_tmpl_id.get_product_accounts = lambda **kw: {"expense": Empty()}
         self.assertFalse(order._prepare_invoice_vals()["mayan_tip_expense_account_id"])
         move.mayan_tip_expense_account_id = Empty()
         with self.assertRaisesRegex(UserError, "cuenta de gasto"):
             move._mayan_prepare_tip_lines()
-        source.account_id = move.mayan_tip_payable_account_id
-        self.assertEqual(move._mayan_prepare_tip_lines(), [])
 
     def test_pos_refund_reuses_snapshot_even_when_config_disabled(self):
         move, _, config, order = fixture()

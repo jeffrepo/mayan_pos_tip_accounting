@@ -71,6 +71,14 @@ class AccountMove(models.Model):
                  or not self.company_currency_id.is_zero(line.balance))
         )
 
+    def _mayan_direct_tip_account(self):
+        """Return the original payable account for legacy direct tip postings."""
+        payable = self.mayan_tip_payable_account_id
+        if not payable or not self.mayan_tip_product_id:
+            return False
+        lines = self._mayan_tip_invoice_lines()
+        return payable if lines and all(line.account_id == payable for line in lines) else False
+
     def _mayan_prepare_tip_lines(self):
         lines = self._mayan_tip_invoice_lines()
         if not lines:
@@ -82,15 +90,24 @@ class AccountMove(models.Model):
                 "Pasivos corrientes. Revise la configuración del punto de venta."
             ))
 
-        # A tip posted directly to this liability already has its payable entry.
-        lines = lines.filtered(lambda line: line.account_id != payable)
-        if not lines:
-            return []
-        if any(line.account_id.account_type not in ("income", "income_other") for line in lines):
-            raise UserError(_(
-                "La línea de propina debe usar una cuenta de tipo Ingresos u Otros ingresos, "
-                "o la misma cuenta de propinas por pagar configurada en el punto de venta."
-            ))
+        # Reverse legacy invoices the way they were posted. New invoices in
+        # a configured POS must record the sale and the accrual separately.
+        original = self.reversed_entry_id
+        if (self.move_type == "out_refund" and original
+                and original.mayan_tip_product_id == self.mayan_tip_product_id
+                and original._mayan_direct_tip_account() == payable):
+            lines = lines.filtered(lambda line: line.account_id != payable)
+            if not lines:
+                return []
+
+        for line in lines:
+            if line.account_id.account_type not in ("income", "income_other"):
+                raise UserError(_(
+                    "La línea de propina está usando %(account)s. Configure una cuenta de tipo "
+                    "Ingresos u Otros ingresos en la Cuenta de ingresos del producto y revise "
+                    "la posición fiscal. La cuenta de propinas por pagar se usa en el apunte separado.",
+                    account=line.account_id.display_name,
+                ))
         expense = self.mayan_tip_expense_account_id
         if not expense or expense.deprecated or expense.account_type not in (
             "expense", "expense_depreciation", "expense_direct_cost"

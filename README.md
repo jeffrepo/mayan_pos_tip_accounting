@@ -1,6 +1,6 @@
 # Mayan | Contabilidad de Propinas POS
 
-Módulo `mayan_pos_tip_accounting` para **Odoo 18**, versión `18.0.1.0.2`.
+Módulo `mayan_pos_tip_accounting` para **Odoo 18**, versión `18.0.1.0.3`.
 Depende de `point_of_sale` y del módulo existente `pos_utilidades`.
 
 Contabiliza las propinas **en el mismo asiento de la factura de cliente generada
@@ -17,11 +17,10 @@ No crea productos, cuentas contables, impuestos ni porcentajes de propina.
 4. Seleccionar una cuenta activa de tipo **Pasivos corrientes**, de la compañía
    del POS. La cuenta no debe ser de tipo **Por pagar**: Odoo reserva ese tipo
    para proveedores y no lo admite en una factura de venta.
-5. En **Cuenta de ingresos** del producto de propina, usar la misma cuenta de
-   pasivo del POS para conservar el asiento nativo de Mayan. Si el producto
-   usa una cuenta de tipo **Ingresos** u **Otros ingresos**, el módulo necesita
-   una cuenta de gasto en el producto o su categoría para generar el asiento
-   adicional. Se aplica la posición fiscal correspondiente.
+5. En **Cuenta de ingresos** del producto de propina, seleccionar una cuenta de
+   tipo **Ingresos** u **Otros ingresos** para la línea de venta de la factura.
+   Configurar también la **Cuenta de gasto** del producto o de su categoría.
+   Se aplica la posición fiscal correspondiente.
 
 La cuenta por pagar se guarda por POS en `pos.config.tip_payable_account_id`.
 Restaurante, Rancho y Piscina pueden seleccionar la misma cuenta. Se configura
@@ -40,16 +39,9 @@ efectivamente facturado y no vuelve a calcular ese porcentaje.
 
 ## Registro contable
 
-Cuando la línea de propina ya contabiliza el importe en la cuenta de pasivo
-configurada en el POS, se conserva el asiento nativo. Por ejemplo, un crédito
-de Q1.16 a `211402 PROPINAS POR PAGAR PERSONAL MGC` queda registrado una sola
-vez, en la línea de propina de la factura. Las devoluciones del POS de una
-factura registrada así conservan la cuenta del asiento original.
-
-Si la línea de propina usa una cuenta de **Ingresos** u **Otros ingresos**,
-el módulo agrega el gasto y el pasivo por separado. En una propina de **Q10.00**
-con 12 % de IVA incluido, la línea reconoce **Q8.93** de ingreso y **Q1.07** de
-impuesto. El módulo agrega los siguientes apuntes.
+En una propina de **Q10.00** con 12 % de IVA incluido, la línea de factura
+reconoce **Q8.93** de ingreso y Odoo contabiliza **Q1.07** de IVA. El módulo
+agrega dos apuntes por la base sin IVA, como indica el Desarrollo n.º 12.
 
 | Cuenta | Debe | Haber |
 | --- | ---: | ---: |
@@ -63,8 +55,9 @@ total de la factura, el IVA, el saldo del cliente ni los productos facturados.
 No se asigna producto a esos apuntes para que los reportes personalizados no
 los cuenten como ventas adicionales de propinas.
 
-Si la línea de propina apunta a una cuenta de pasivo diferente a la seleccionada
-en el POS, Odoo solicita revisar la configuración antes de publicar la factura.
+Si la línea de propina de una factura nueva apunta a un pasivo, Odoo indica qué
+cuenta encontró y solicita corregir la **Cuenta de ingresos** antes de publicar.
+El pasivo queda en el apunte adicional de **Propinas por pagar** del POS.
 
 ## Alcance y devoluciones
 
@@ -73,6 +66,8 @@ en el POS, Odoo solicita revisar la configuración antes de publicar la factura.
   sesión. Si se facturan posteriormente, se registra en esa factura.
 - Las devoluciones desde el POS y las notas de crédito vinculadas revierten
   únicamente la propina incluida en la devolución.
+- Si una factura anterior del módulo registró toda la propina directamente en
+  el pasivo, su devolución vinculada revierte ese asiento original.
 - Cada factura conserva internamente el producto y las cuentas utilizados.
   Cambiar posteriormente la configuración del POS no cambia su devolución.
 - Al volver una factura a borrador, Odoo elimina los apuntes adicionales;
