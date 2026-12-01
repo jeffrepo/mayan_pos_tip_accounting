@@ -62,18 +62,36 @@ class AccountMove(models.Model):
             vals.extend(move._mayan_prepare_tip_lines())
         return vals
 
-    def _mayan_prepare_tip_lines(self):
+    def _mayan_tip_invoice_lines(self):
         self.ensure_one()
-        expense = self.mayan_tip_expense_account_id
-        payable = self.mayan_tip_payable_account_id
-        lines = self.invoice_line_ids.filtered(
+        return self.invoice_line_ids.filtered(
             lambda line: line.display_type == "product"
             and line.product_id == self.mayan_tip_product_id
             and (not self.currency_id.is_zero(line.amount_currency)
                  or not self.company_currency_id.is_zero(line.balance))
         )
+
+    def _mayan_prepare_tip_lines(self):
+        lines = self._mayan_tip_invoice_lines()
         if not lines:
             return []
+        payable = self.mayan_tip_payable_account_id
+        if not payable or payable.deprecated or payable.account_type != "liability_current":
+            raise UserError(_(
+                "La cuenta de propinas por pagar debe estar activa y ser de tipo "
+                "Pasivos corrientes. Revise la configuración del punto de venta."
+            ))
+
+        # A tip posted directly to this liability already has its payable entry.
+        lines = lines.filtered(lambda line: line.account_id != payable)
+        if not lines:
+            return []
+        if any(line.account_id.account_type not in ("income", "income_other") for line in lines):
+            raise UserError(_(
+                "La línea de propina debe usar una cuenta de tipo Ingresos u Otros ingresos, "
+                "o la misma cuenta de propinas por pagar configurada en el punto de venta."
+            ))
+        expense = self.mayan_tip_expense_account_id
         if not expense or expense.deprecated or expense.account_type not in (
             "expense", "expense_depreciation", "expense_direct_cost"
         ):
@@ -81,20 +99,8 @@ class AccountMove(models.Model):
                 "El producto de propina debe tener una cuenta de gasto activa "
                 "en el producto o en su categoría."
             ))
-        if not payable or payable.deprecated or payable.account_type != "liability_current":
-            raise UserError(_(
-                "La cuenta de propinas por pagar debe estar activa y ser de tipo "
-                "Pasivos corrientes. Revise la configuración del punto de venta."
-            ))
-
         vals = []
         for line in lines:
-            if line.account_id.account_type not in ("income", "income_other"):
-                raise UserError(_(
-                    "La cuenta de ingresos del producto de propina debe ser de tipo "
-                    "Ingresos u Otros ingresos. El pasivo se registra por separado "
-                    "con la cuenta de propinas por pagar del POS."
-                ))
             common = {
                 "move_id": self.id,
                 "currency_id": line.currency_id.id,

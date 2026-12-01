@@ -189,11 +189,35 @@ class TestTipAccounting(TestPointOfSaleCommon):
         with self.assertRaises(UserError), self.cr.savepoint():
             self.pos_config.tip_payable_account_id = other
 
-    def test_legacy_liability_as_income_blocks_posting(self):
+    def test_different_liability_as_income_blocks_posting(self):
+        other = self.payable.copy({"code": "TIPDIFFERENT"})
         invoice = self._invoice(post=False)
-        invoice.invoice_line_ids.account_id = self.payable
+        invoice.invoice_line_ids.account_id = other
         with self.assertRaises(UserError), self.cr.savepoint():
             invoice.action_post()
+
+    def test_native_pos_tip_posts_to_payable_once_and_refunds_to_same_account(self):
+        self.tip.write({
+            "property_account_income_id": self.payable.id,
+            "property_account_expense_id": self.payable.id,
+        })
+        invoice = self._invoice()
+        self.assertEqual(invoice.invoice_line_ids.account_id, self.payable)
+        self.assertEqual(invoice.line_ids.filtered(lambda line: line.account_id == self.payable),
+                         invoice.invoice_line_ids)
+        self.assertAlmostEqual(invoice.invoice_line_ids.amount_currency, -8.93, places=2)
+        self.assertAlmostEqual(invoice.amount_total, 10.0, places=2)
+        self.assertAlmostEqual(invoice.amount_tax, 1.07, places=2)
+        self.assertFalse(self._tip_items(invoice))
+
+        self.tip.property_account_income_id = self.income
+        self.pos_config.tip_payable_account_id = False
+        order = self._order(refunded_line=invoice.pos_order_ids.lines)
+        refund = order._create_invoice(order._prepare_invoice_vals())
+        refund.action_post()
+        self.assertEqual(refund.invoice_line_ids.account_id, self.payable)
+        self.assertAlmostEqual(refund.invoice_line_ids.amount_currency, 8.93, places=2)
+        self.assertFalse(self._tip_items(refund))
 
     def test_settings_write_to_selected_pos(self):
         settings = self.env["res.config.settings"].create({
